@@ -16,6 +16,9 @@ import com.sregfenterprises.corruptchairman.calendar.GameCalendarManager
 import com.sregfenterprises.corruptchairman.data.ClubRepository
 import com.sregfenterprises.corruptchairman.model.Club
 import com.sregfenterprises.corruptchairman.viewmodel.FixturesViewModel
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun FixturesScreen(
@@ -46,6 +49,12 @@ fun FixturesScreen(
 
     val currentWeek = calendar.getCurrentWeek()
 
+    // Formatter matching your FixtureGenerator format "Sat 06.09.2025 16:00"
+    val formatter = DateTimeFormatter.ofPattern("EEE dd.MM.yyyy HH:mm", Locale.ENGLISH)
+
+    // Sort fixtures chronologically by parsing the date/time
+    val sortedFixtures = fixtures.sortedBy { LocalDateTime.parse(it.date, formatter) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -68,14 +77,14 @@ fun FixturesScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         // Show all fixtures for this club (no week filtering)
-        if (fixtures.isEmpty()) {
+        if (sortedFixtures.isEmpty()) {
             Text(
                 "No fixtures available.",
                 style = MaterialTheme.typography.bodyLarge
             )
         } else {
             LazyColumn {
-                itemsIndexed(fixtures) { _, match ->
+                itemsIndexed(sortedFixtures) { _, match ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

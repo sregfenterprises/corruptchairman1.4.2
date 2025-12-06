@@ -1,29 +1,38 @@
 package com.sregfenterprises.corruptchairman.model
 
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 object FixtureGenerator {
 
+    private val dateFormatter = DateTimeFormatter.ofPattern("EEE dd.MM.yyyy HH:mm", Locale.ENGLISH)
+
     /**
-     * Generate a round-robin league fixture list for a list of clubs.
-     * Each club plays every other club twice (home & away).
-     * Matches occur on weekends (Sat/Sun), starting from firstMatchWeekend.
+     * Generate a round-robin fixture list where:
+     * - Each club plays all others twice (home & away)
+     * - Matches are on Sat/Sun only
+     * - No more than 3 consecutive home OR away matches
+     * - Each week has a balanced Sat/Sun distribution (~55/45 split)
+     * - True randomness in Sat/Sun assignment and match time
      */
     fun generateLeagueFixtures(
         clubs: List<Club>,
         firstMatchWeekend: LocalDate = LocalDate.of(2025, 9, 6)
     ): MutableList<Match> {
+
         val fixtures = mutableListOf<Match>()
         if (clubs.size < 2) return fixtures
 
-        // Handle odd number of clubs by adding a placeholder
-        val clubList = clubs.toMutableList()
+        // Randomize club order to prevent first team bias
+        val clubList = clubs.shuffled().toMutableList()
+
+        // If odd number → add placeholder
         if (clubList.size % 2 != 0) clubList.add(Club(name = "BYE", league = ""))
 
-        val totalRounds = (clubList.size - 1) * 2
         val halfSize = clubList.size / 2
 
-        // Rotate helper for round-robin
+        // ---------------------------- ROUND ROBIN PAIRING ----------------------------
         fun rotate(list: MutableList<Club>) {
             val first = list.removeAt(0)
             val last = list.removeAt(list.size - 1)
@@ -46,38 +55,96 @@ object FixtureGenerator {
         }
 
         // Second half (reverse fixtures)
-        val secondHalf = roundPairs.map { pairs -> pairs.map { (h, a) -> a to h } }
+        val secondHalf = roundPairs.map { round -> round.map { (h, a) -> a to h } }
         roundPairs.addAll(secondHalf)
 
-        // Assign weekends (Sat/Sun), no club plays twice per week
+        // ---------------------------- STREAK TRACKING ----------------------------
+        val homeStreak = mutableMapOf<String, Int>()
+        val awayStreak = mutableMapOf<String, Int>()
+        val MAX_STREAK = 3
+
+        // ---------------------------- WEEK-BY-WEEK FIXTURE CREATION ----------------------------
         roundPairs.forEachIndexed { index, matches ->
+
             val weekNumber = index + 1
-            val weekStartSat = firstMatchWeekend.plusWeeks((weekNumber - 1).toLong())
-            val weekendDates = listOf(weekStartSat, weekStartSat.plusDays(1))
-            val usedClubs = mutableSetOf<String>() // clubs already scheduled this week
+            val saturday = firstMatchWeekend.plusWeeks((weekNumber - 1).toLong())
+            val sunday = saturday.plusDays(1)
 
-            matches.forEach { (home, away) ->
-                if (home.name !in usedClubs && away.name !in usedClubs) {
-                    // Alternate Sat/Sun per match
-                    val matchDate = if (usedClubs.size % 2 == 0) weekendDates[0] else weekendDates[1]
+            // ---------------------------- TIME SLOTS ----------------------------
+            val saturdayTimes = mutableListOf("12:00", "14:00", "16:00", "18:00", "20:00")
+            val sundayTimes = mutableListOf("12:00", "14:00", "16:00", "18:00")
 
-                    fixtures.add(
-                        Match(
-                            homeClubName = home.name,
-                            awayClubName = away.name,
-                            league = home.league,
-                            date = matchDate.toString(),
-                            competitionType = CompetitionType.LEAGUE,
-                            homeGoals = null,
-                            awayGoals = null,
-                            played = false,
-                            week = weekNumber
-                        )
-                    )
+            // Decide target split (approx 55% Saturday)
+            val totalMatches = matches.size
+            val saturdayTarget = (totalMatches * 0.55).toInt()
+            val sundayTarget = totalMatches - saturdayTarget
 
-                    usedClubs.add(home.name)
-                    usedClubs.add(away.name)
+            // Build pool of date+time slots
+            val dateTimePool = mutableListOf<Pair<LocalDate, String>>()
+            repeat(saturdayTarget) {
+                if (saturdayTimes.isNotEmpty()) {
+                    val time = saturdayTimes.removeAt(0)
+                    dateTimePool.add(saturday to time)
                 }
+            }
+            repeat(sundayTarget) {
+                if (sundayTimes.isNotEmpty()) {
+                    val time = sundayTimes.removeAt(0)
+                    dateTimePool.add(sunday to time)
+                }
+            }
+            dateTimePool.shuffle() // Randomize assignment
+
+            // Randomize matches in this week
+            val weekMatches = matches.shuffled()
+            val usedClubs = mutableSetOf<String>()
+
+            weekMatches.forEach { (home, away) ->
+
+                if (home.name in usedClubs || away.name in usedClubs) return@forEach
+
+                var finalHome = home
+                var finalAway = away
+
+                // ---------------------------- STREAK ENFORCEMENT ----------------------------
+                val homeHomeStreak = homeStreak.getOrDefault(home.name, 0)
+                val awayAwayStreak = awayStreak.getOrDefault(away.name, 0)
+
+                if (homeHomeStreak >= MAX_STREAK || awayAwayStreak >= MAX_STREAK) {
+                    finalHome = away
+                    finalAway = home
+                }
+
+                homeStreak[finalHome.name] = homeStreak.getOrDefault(finalHome.name, 0) + 1
+                awayStreak[finalHome.name] = 0
+                awayStreak[finalAway.name] = awayStreak.getOrDefault(finalAway.name, 0) + 1
+                homeStreak[finalAway.name] = 0
+
+                // ---------------------------- DATE + TIME ASSIGNMENT ----------------------------
+                val (matchDate, matchTime) =
+                    if (dateTimePool.isNotEmpty()) dateTimePool.removeAt(0)
+                    else saturday to "12:00" // fallback
+
+                val matchDateStr = matchDate.format(DateTimeFormatter.ofPattern("EEE dd.MM.yyyy", Locale.ENGLISH)) +
+                        " $matchTime"
+
+                // ---------------------------- CREATE MATCH ----------------------------
+                fixtures.add(
+                    Match(
+                        homeClubName = finalHome.name,
+                        awayClubName = finalAway.name,
+                        league = finalHome.league,
+                        date = matchDateStr,
+                        competitionType = CompetitionType.LEAGUE,
+                        homeGoals = null,
+                        awayGoals = null,
+                        played = false,
+                        week = weekNumber
+                    )
+                )
+
+                usedClubs.add(finalHome.name)
+                usedClubs.add(finalAway.name)
             }
         }
 
@@ -85,8 +152,7 @@ object FixtureGenerator {
     }
 
     /**
-     * Simulate match results for a list of matches
-     * Assigns played = true
+     * Mark matches as played.
      */
     fun simulateMatches(fixtures: List<Match>, maxGoals: Int = 5): MutableList<Match> {
         return fixtures.map { match ->
