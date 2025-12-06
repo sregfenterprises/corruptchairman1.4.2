@@ -39,7 +39,7 @@ fun FixturesScreen(
 
     val fixtures by fixturesViewModel.fixtures.collectAsState()
 
-    // Load fixtures filtered for the user's club
+    // Load all fixtures for the user's club
     LaunchedEffect(myClub) {
         fixturesViewModel.loadFixtures(myClub)
     }
@@ -52,12 +52,14 @@ fun FixturesScreen(
             .padding(16.dp)
     ) {
 
+        // Back button
         Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
             Text("Back")
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // Current week display
         Text(
             "Current Week: $currentWeek",
             style = MaterialTheme.typography.bodyLarge
@@ -65,16 +67,15 @@ fun FixturesScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        val fixturesThisWeek = fixtures.filter { it.week == currentWeek }
-
-        if (fixturesThisWeek.isEmpty()) {
+        // Show all fixtures for this club (no week filtering)
+        if (fixtures.isEmpty()) {
             Text(
-                "No fixtures scheduled for this week.",
+                "No fixtures available.",
                 style = MaterialTheme.typography.bodyLarge
             )
         } else {
             LazyColumn {
-                itemsIndexed(fixturesThisWeek) { _, match ->
+                itemsIndexed(fixtures) { _, match ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

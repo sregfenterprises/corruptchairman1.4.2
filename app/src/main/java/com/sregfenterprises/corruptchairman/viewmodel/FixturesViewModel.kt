@@ -25,9 +25,8 @@ class FixturesViewModel(
     private var userClub: Club? = null
 
     /**
-     * Loads fixtures for the user’s league.
-     * Only assigns dates & week numbers.
-     * Calendar controls actual week progression.
+     * Loads ALL fixtures for the user's league.
+     * Dates and weeks are assigned if new fixtures are generated.
      */
     fun loadFixtures(myClub: Club) {
         viewModelScope.launch {
@@ -36,10 +35,10 @@ class FixturesViewModel(
             val existing = repository.getFixturesForLeague(myClub.league)
 
             if (existing.isNotEmpty()) {
-                // Return only the user's fixture list, sorted by date
+                // Return all fixtures for this club, sorted by date
                 _fixtures.value = existing
                     .filter { it.homeClubName == myClub.name || it.awayClubName == myClub.name }
-                    .sortedBy { it.date }
+                    .sortedBy { LocalDate.parse(it.date) }
                 return@launch
             }
 
@@ -54,7 +53,6 @@ class FixturesViewModel(
 
             val generated = rawFixtures.mapIndexed { index, f ->
                 val week = (index / matchesPerWeek) + 1
-
                 Match(
                     homeClubName = f.homeClubName,
                     awayClubName = f.awayClubName,
@@ -64,7 +62,7 @@ class FixturesViewModel(
                     homeGoals = null,
                     awayGoals = null,
                     played = false,
-                    week = week // stored for sorting & filtering only
+                    week = week // keep for internal reference only
                 )
             }
 
@@ -72,13 +70,13 @@ class FixturesViewModel(
 
             _fixtures.value = generated
                 .filter { it.homeClubName == myClub.name || it.awayClubName == myClub.name }
-                .sortedBy { it.date }
+                .sortedBy { LocalDate.parse(it.date) }
         }
     }
 
     /**
-     * Plays matches for the *current* calendar week.
-     * Calendar week is the ONLY source of truth.
+     * Plays matches for the current calendar week.
+     * Does NOT filter displayed fixtures by week — all upcoming are visible.
      */
     fun advanceWeek() {
         viewModelScope.launch {
@@ -88,26 +86,24 @@ class FixturesViewModel(
 
             val allFixtures = repository.getFixturesForLeague(club.league)
 
-            val matchesThisWeek = allFixtures.filter {
-                it.week == currentWeek && !it.played
-            }
-
+            // Simulate only matches of the current week
+            val matchesThisWeek = allFixtures.filter { it.week == currentWeek && !it.played }
             if (matchesThisWeek.isNotEmpty()) {
                 val simulated = FixtureGenerator.simulateMatches(matchesThisWeek)
                 simulated.forEach { repository.updateMatch(it) }
             }
 
+            // Update state: show all fixtures for this club, sorted by date
             val updated = repository.getFixturesForLeague(club.league)
-
             _fixtures.value = updated
                 .filter { it.homeClubName == club.name || it.awayClubName == club.name }
-                .sortedBy { it.date }
+                .sortedBy { LocalDate.parse(it.date) }
 
-            calendar.advanceWeek()
+            calendar.advanceWeek() // advance the calendar
         }
     }
 
-    /** Pure deterministic date generator */
+    /** Pure deterministic date generator for fixture creation */
     private fun generateDateForWeek(week: Int): String {
         val start = LocalDate.parse("2025-09-06")
         return start.plusWeeks((week - 1).toLong()).toString()
